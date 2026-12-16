@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Clockwork Conservatory — Spot the Difference</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    background: radial-gradient(1200px 700px at 50% -10%, #2c4a3e 0%, #16281f 55%, #0b1712 100%);
+    color: #f3e9cf; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    padding: 14px 10px 18px; user-select: none;
+  }
+  header { width: 1280px; max-width: 98vw; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  h1 { font-size: 34px; letter-spacing: .5px; color: #f6d98a; text-shadow: 0 2px 10px rgba(0,0,0,.55); font-variant: small-caps; }
+  h1 .sub { display: block; font-size: 15px; letter-spacing: 3.5px; color: #b9d3ae; font-variant: normal; text-transform: uppercase; margin-top: 2px; }
+  .hud { display: flex; gap: 10px; font-family: Verdana, sans-serif; }
+  .stat { background: rgba(10, 26, 19, .72); border: 1px solid #57755c; border-radius: 10px; padding: 7px 14px; text-align: center; min-width: 92px; }
+  .stat b { display: block; font-size: 21px; color: #ffe9a8; line-height: 1.1; }
+  .stat span { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: #a9c4a4; }
+  nav { width: 1280px; max-width: 98vw; display: flex; align-items: center; gap: 10px; margin: 12px 0 10px; font-family: Verdana, sans-serif; }
+  .tab { background: #1d3829; color: #cfe3c2; border: 1px solid #57755c; border-radius: 999px; padding: 8px 18px; font-size: 14px; cursor: pointer; transition: all .15s; }
+  .tab:hover { background: #2a4d38; }
+  .tab.active { background: linear-gradient(#e8c66a, #c79b3a); color: #2a1e05; border-color: #e8c66a; font-weight: bold; }
+  .tab .done { color: #7fd08a; }
+  .tab.active .done { color: #2e6b34; }
+  #remain { margin-left: auto; font-size: 17px; color: #ffe9a8; }
+  #remain b { font-size: 22px; }
+  canvas { width: 1280px; max-width: 98vw; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.6), 0 0 0 1px #57755c; cursor: crosshair; background: #10231a; }
+  footer { width: 1280px; max-width: 98vw; display: flex; align-items: center; gap: 12px; margin-top: 12px; font-family: Verdana, sans-serif; }
+  .dots { display: flex; gap: 7px; }
+  .dot { width: 17px; height: 17px; border-radius: 50%; border: 2px solid #8fb08a; background: transparent; transition: all .25s; }
+  .dot.found { background: radial-gradient(circle at 35% 35%, #ffeeb0, #d9a83c); border-color: #ffe9a8; box-shadow: 0 0 9px rgba(255,217,120,.8); }
+  #msg { flex: 1; text-align: center; font-size: 16px; color: #dceccf; font-family: Georgia, serif; font-style: italic; min-height: 22px; }
+  .btn { background: #24422f; color: #f3e9cf; border: 1px solid #6d8f6a; border-radius: 10px; padding: 9px 18px; font-size: 14px; cursor: pointer; font-family: Verdana, sans-serif; }
+  .btn:hover:not(:disabled) { background: #2f563d; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .keys { width: 1280px; max-width: 98vw; text-align: center; margin-top: 9px; font-size: 12.5px; color: #8fae90; font-family: Verdana, sans-serif; }
+  kbd { background: #1d3829; border: 1px solid #57755c; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-family: Verdana, sans-serif; }
+</style>
+</head>
+<body>
+<header>
+  <h1>The Clockwork Conservatory<span class="sub">Spot the Difference</span></h1>
+  <div class="hud">
+    <div class="stat"><b id="score">0</b><span>Score</span></div>
+    <div class="stat"><b id="time">0:00</b><span>Time</span></div>
+    <div class="stat"><b id="combo">×1</b><span>Combo</span></div>
+    <div class="stat"><b id="hints">3</b><span>Hints</span></div>
+  </div>
+</header>
+<nav id="tabs"></nav>
+<canvas id="cv" width="1280" height="520"></canvas>
+<footer>
+  <div class="dots" id="dots"></div>
+  <div id="msg">Two pictures, a handful of quiet changes. Click a difference in either picture.</div>
+  <button class="btn" id="hintBtn">Hint (H)</button>
+  <button class="btn" id="restartBtn">Restart (R)</button>
+  <button class="btn" id="soundBtn">Sound: on</button>
+</footer>
+<div class="keys">Mouse: click a difference &nbsp;·&nbsp; <kbd>←↑↓→</kbd> move reticle &nbsp;·&nbsp; <kbd>Enter</kbd> mark &nbsp;·&nbsp; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> level &nbsp;·&nbsp; <kbd>H</kbd> hint &nbsp;·&nbsp; <kbd>R</kbd> restart &nbsp;·&nbsp; <kbd>M</kbd> mute &nbsp;·&nbsp; a wrong click costs 5 seconds</div>
+<script>
+'use strict';
+/* The Clockwork Conservatory — an original spot-the-difference game.
+   Three hand-drawn procedural scenes (glasshouse, observatory, aviary) are
+   rendered twice on one canvas; the right-hand picture quietly changes a
+   handful of details. Everything is drawn with canvas paths — no images,
+   no network, no libraries. Sounds are synthesized with WebAudio. */
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const PW = 612, PH = 500, PY = 10, LX = 14, RX = 654; // panel geometry
+
+// ---------- deterministic rng so both pictures share every leaf ----------
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+// ---------- drawing helpers ----------
+function circle(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = fill; ctx.fill(); }
+function ellipse(x, y, rx, ry, rot, fill) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, 7); ctx.fillStyle = fill; ctx.fill(); }
+function rect(x, y, w, h, fill) { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); }
+function tri(x1, y1, x2, y2, x3, y3, fill) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
+function line(x1, y1, x2, y2, w, stroke) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineWidth = w; ctx.strokeStyle = stroke; ctx.lineCap = 'round'; ctx.stroke(); }
+function grad(x, y, w, h, stops) {
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  for (const [o, c] of stops) g.addColorStop(o, c);
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+}
+function leaf(x, y, len, ang, fill) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.beginPath(); ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(len * .5, -len * .32, len, 0);
+  ctx.quadraticCurveTo(len * .5, len * .32, 0, 0);
+  ctx.fillStyle = fill; ctx.fill();
+  line(2, 0, len - 3, 0, 1.4, 'rgba(0,0,0,.18)');
+  ctx.restore();
+}
+function plant(x, y, s, seed, greens) {
+  const r = rng(seed);
+  for (let i = 0; i < 9; i++) {
+    const a = -Math.PI / 2 + (r() - .5) * 1.9;
+    leaf(x, y, s * (0.7 + r() * 0.7), a, greens[i % greens.length]);
+  }
+}
+function pot(x, y, s, body, rim) {
+  tri(x - s, y, x + s, y, x + s * .72, y + s * 1.25, body);
+  tri(x - s, y, x - s * .72, y + s * 1.25, x + s * .72, y + s * 1.25, body);
+  rect(x - s * 1.08, y - s * .28, s * 2.16, s * .34, rim);
+}
+function flower(x, y, s, petal, core) {
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    ellipse(x + Math.cos(a) * s * .62, y + Math.sin(a) * s * .62, s * .55, s * .34, a, petal);
+  }
+  circle(x, y, s * .42, core);
+}
+function bird(x, y, s, body, wing, belly, flip) {
+  ctx.save(); ctx.translate(x, y); if (flip) ctx.scale(-1, 1);
+  ellipse(0, 0, s, s * .72, -.25, body);
+  ellipse(s * .25, s * .28, s * .55, s * .42, -.2, belly);
+  circle(s * .82, -s * .55, s * .48, body);
+  tri(s * 1.2, -s * .62, s * 1.75, -s * .42, s * 1.18, -s * .3, '#e8a33c');
+  circle(s * .95, -s * .66, s * .11, '#14201a');
+  ellipse(-s * .15, -s * .1, s * .62, s * .34, -.5, wing);
+  tri(-s * .85, s * .1, -s * 1.7, s * .75, -s * .55, s * .55, wing);
+  line(s * .1, s * .68, s * .1, s * 1.05, 2, '#8a6a3a');
+  line(s * .45, s * .62, s * .45, s * 1.05, 2, '#8a6a3a');
+  ctx.restore();
+}
+function butterfly(x, y, s, c1, c2, flap) {
+  const w = s * (0.55 + 0.45 * Math.abs(Math.sin(flap)));
+  ellipse(x - w * .6, y - s * .35, w, s * .62, -.6, c1);
+  ellipse(x + w * .6, y - s * .35, w, s * .62, .6, c1);
+  ellipse(x - w * .5, y + s * .4, w * .75, s * .48, .5, c2);
+  ellipse(x + w * .5, y + s * .4, w * .75, s * .48, -.5, c2);
+  ellipse(x, y, s * .16, s * .85, 0, '#2c2118');
+  line(x, y - s * .8, x - s * .5, y - s * 1.35, 1.6, '#2c2118');
+  line(x, y - s * .8, x + s * .5, y - s * 1.35, 1.6, '#2c2118');
+}
+function lantern(x, y, s, lit) {
+  line(x, y - s * 2.2, x, y - s * .8, 2, 'rgba(40,30,20,.7)');
+  if (lit) { const g = ctx.createRadialGradient(x, y, 2, x, y, s * 3.4); g.addColorStop(0, 'rgba(255,214,120,.55)'); g.addColorStop(1, 'rgba(255,214,120,0)'); ctx.fillStyle = g; ctx.fillRect(x - s * 3.4, y - s * 3.4, s * 6.8, s * 6.8); }
+  rect(x - s * .62, y - s * .85, s * 1.24, s * .22, '#4a3826');
+  rect(x - s * .55, y - s * .63, s * 1.1, s * 1.3, lit ? '#ffd97a' : '#5d6a63');
+  rect(x - s * .55, y - s * .63, s * 1.1, s * 1.3, 'rgba(0,0,0,0)');
+  ctx.strokeStyle = '#4a3826'; ctx.lineWidth = 2.4; ctx.strokeRect(x - s * .55, y - s * .63, s * 1.1, s * 1.3);
+  line(x, y - s * .63, x, y + s * .67, 2, '#4a3826');
+  rect(x - s * .62, y + s * .67, s * 1.24, s * .2, '#4a3826');
+}
+function gear(x, y, r, teeth, fill, rot) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.fillStyle = fill; ctx.beginPath();
+  for (let i = 0; i < teeth; i++) {
+    const a = i / teeth * Math.PI * 2, w = Math.PI / teeth;
+    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    ctx.lineTo(Math.cos(a + w * .45) * r * 1.22, Math.sin(a + w * .45) * r * 1.22);
+    ctx.lineTo(Math.cos(a + w * .95) * r * 1.22, Math.sin(a + w * .95) * r * 1.22);
+    ctx.lineTo(Math.cos(a + w * 1.4) * r, Math.sin(a + w * 1.4) * r);
+  }
+  ctx.closePath(); ctx.fill();
+  circle(0, 0, r * .62, 'rgba(0,0,0,.22)');
+  circle(0, 0, r * .3, fill);
+  circle(0, 0, r * .13, '#2c2118');
+  ctx.restore();
+}
+function star(x, y, s, fill) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, r = i % 2 ? s * .32 : s;
+    const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+  }
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+}
+function pine(x, y, s, c1, c2) {
+  rect(x - s * .07, y - s * .25, s * .14, s * .3, '#4a3421');
+  tri(x - s * .55, y - s * .15, x + s * .55, y - s * .15, x, y - s * 1.05, c1);
+  tri(x - s * .45, y - s * .62, x + s * .45, y - s * .62, x, y - s * 1.45, c2);
+  tri(x - s * .32, y - s * 1.05, x + s * .32, y - s * 1.05, x, y - s * 1.8, c1);
+}
+// ---------- scene 1: Glasshouse Dawn (8 differences) ----------
+function sceneGlasshouse(v, t) {
+  grad(0, 0, PW, PH, [[0, '#f7c873'], [.45, '#f2a56b'], [.72, '#c97e5a'], [1, '#7a4a3a']]);
+  // sun (difference: colour + size)
+  const sunC = v ? '#ff8fa3' : '#ffe9a8', sunR = v ? 30 : 40;
+  const sg = ctx.createRadialGradient(505, 78, 4, 505, 78, 110);
+  sg.addColorStop(0, 'rgba(255,240,190,.85)'); sg.addColorStop(1, 'rgba(255,240,190,0)');
+  ctx.fillStyle = sg; ctx.fillRect(385, -30, 240, 220);
+  circle(505, 78, sunR, sunC);
+  // distant hills + glass arches
+  ctx.fillStyle = '#9a6a52'; ctx.beginPath(); ctx.moveTo(0, 300);
+  ctx.quadraticCurveTo(150, 225, 320, 285); ctx.quadraticCurveTo(470, 335, 612, 270);
+  ctx.lineTo(612, 500); ctx.lineTo(0, 500); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,244,214,.5)'; ctx.lineWidth = 5;
+  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(306, 470, 150 + i * 95, Math.PI, 0); ctx.stroke(); }
+  ctx.strokeStyle = 'rgba(255,244,214,.28)'; ctx.lineWidth = 3;
+  for (let i = -3; i <= 3; i++) line(306, 470, 306 + i * 150, 40, 3, 'rgba(255,244,214,.28)');
+  // clock on the arch (difference: the time)
+  circle(306, 108, 34, '#fdf3d8'); ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.arc(306, 108, 34, 0, 7); ctx.stroke();
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; line(306 + Math.cos(a) * 27, 108 + Math.sin(a) * 27, 306 + Math.cos(a) * 31, 108 + Math.sin(a) * 31, 2.4, '#6b4a2a'); }
+  const hh = v ? 2.2 : 5.6, mh = v ? 4.4 : 1.1;
+  line(306, 108, 306 + Math.cos(hh) * 17, 108 + Math.sin(hh) * 17, 4.5, '#3a2a18');
+  line(306, 108, 306 + Math.cos(mh) * 25, 108 + Math.sin(mh) * 25, 3, '#3a2a18');
+  circle(306, 108, 4, '#b5533c');
+  gear(226, 92, 17, 9, '#c79b3a', t * .15); gear(388, 92, 13, 8, '#a87f2e', -t * .2);
+  // hanging lanterns (difference: left one lit or dark)
+  lantern(96, 128, 17, !v); lantern(516, 168, 15, true); lantern(168, 84, 12, true);
+  // striped awning over the potting bench (difference: stripe colour)
+  for (let i = 0; i < 7; i++) {
+    ctx.fillStyle = i % 2 ? '#fdf3d8' : (v ? '#3e7d8c' : '#b5533c');
+    ctx.beginPath(); ctx.moveTo(52 + i * 26, 238); ctx.lineTo(78 + i * 26, 238);
+    ctx.lineTo(70 + i * 26, 272); ctx.lineTo(44 + i * 26, 272); ctx.closePath(); ctx.fill();
+  }
+  line(60, 272, 60, 356, 5, '#5d4128'); line(222, 272, 222, 356, 5, '#5d4128');
+  rect(46, 350, 190, 12, '#7a5636'); rect(56, 362, 12, 52, '#5d4128'); rect(214, 362, 12, 52, '#5d4128');
+  pot(96, 322, 17, '#b5533c', '#93402c'); plant(96, 316, 34, 11, ['#3e7d4e', '#57a05e', '#2e633c']);
+  pot(152, 326, 14, '#3e7d8c', '#2f6270'); plant(152, 320, 28, 12, ['#57a05e', '#7ab86a', '#3e7d4e']);
+  flower(196, 330, 11, '#e87fa8', '#ffe9a8'); flower(76, 338, 9, '#f2b04e', '#b5533c');
+  // fountain centre
+  ellipse(370, 438, 118, 30, 0, '#8a6a4a'); ellipse(370, 432, 104, 24, 0, '#7fc4c9');
+  ellipse(370, 430, 70, 15, 0, 'rgba(255,255,255,.35)');
+  rect(360, 368, 20, 62, '#a8835e'); ellipse(370, 368, 44, 11, 0, '#b89468'); ellipse(370, 365, 36, 8, 0, '#7fc4c9');
+  ctx.strokeStyle = 'rgba(220,245,250,.85)'; ctx.lineWidth = 3;
+  for (const dx of [-30, -14, 0, 14, 30]) { ctx.beginPath(); ctx.moveTo(370, 352); ctx.quadraticCurveTo(370 + dx, 318, 370 + dx * 1.7, 362); ctx.stroke(); }
+  circle(370, 348, 7, '#c9a45c');
+  // big flower left foreground (difference: petal colour)
+  plant(150, 452, 62, 21, ['#2e633c', '#3e7d4e', '#57a05e']);
+  flower(150, 392, 26, v ? '#f28c3c' : '#d94f8c', '#ffe9a8');
+  flower(104, 424, 15, '#e87fa8', '#fff3d8'); flower(198, 430, 13, '#f2b04e', '#b5533c');
+  pot(150, 452, 30, '#93402c', '#7a3423');
+  // right foreground plants + watering can (difference: can colour)
+  plant(540, 448, 58, 31, ['#3e7d4e', '#57a05e', '#2e633c']);
+  flower(556, 396, 17, '#e87fa8', '#ffe9a8'); flower(512, 420, 12, '#fdf3d8', '#f2b04e');
+  pot(540, 448, 28, '#3e7d8c', '#2f6270');
+  const can = v ? '#c23b2e' : '#2e8c8c';
+  ellipse(452, 452, 30, 22, 0, can); rect(430, 420, 44, 12, can);
+  line(478, 442, 516, 418, 9, can); circle(520, 416, 8, can);
+  ctx.strokeStyle = can; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(452, 428, 22, Math.PI, 0); ctx.stroke();
+  // branch with a bird (difference: bird present or gone)
+  line(612, 262, 452, 300, 9, '#5d4128'); line(520, 286, 478, 252, 5, '#5d4128');
+  plant(560, 282, 30, 41, ['#57a05e', '#3e7d4e']); plant(486, 262, 24, 42, ['#7ab86a', '#57a05e']);
+  if (!v) bird(500, 262, 17, '#3e7db5', '#2a5a86', '#fdf3d8', true);
+  bird(576, 268, 14, '#d94f8c', '#a83a68', '#ffe9f2', true);
+  // butterfly (difference: present or gone)
+  if (!v) butterfly(392 + Math.sin(t * 1.3) * 8, 196 + Math.cos(t * 1.7) * 6, 15, '#8c5fc9', '#c9a4ec', t * 9);
+  butterfly(250 + Math.cos(t) * 10, 176 + Math.sin(t * 1.4) * 7, 12, '#f28c3c', '#ffd97a', t * 8 + 2);
+  // floor + path stones
+  grad(0, 462, PW, 38, [[0, 'rgba(90,58,38,.0)'], [1, 'rgba(70,44,28,.55)']]);
+  const r = rng(99);
+  for (let i = 0; i < 26; i++) ellipse(r() * 612, 468 + r() * 28, 12 + r() * 20, 4 + r() * 4, 0, 'rgba(255,230,190,.16)');
+}
+
+// ---------- scene 2: Observatory Dusk (9 differences) ----------
+function sceneObservatory(v, t) {
+  grad(0, 0, PW, PH, [[0, '#131c3f'], [.5, '#2c3568'], [.8, '#5a4a7d'], [1, '#8a5f6e']]);
+  const r = rng(7);
+  for (let i = 0; i < 130; i++) { const x = r() * 612, y = r() * 300, s = r() * 1.8 + .5; circle(x, y, s, `rgba(255,248,220,${.35 + r() * .6})`); }
+  // constellation (difference: one extra star + its line)
+  const con = [[86, 74], [130, 52], [176, 84], [214, 58], [252, 96]];
+  ctx.strokeStyle = 'rgba(190,210,255,.55)'; ctx.lineWidth = 1.6; ctx.beginPath();
+  con.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  if (v) ctx.lineTo(292, 70);
+  ctx.stroke();
+  for (const [x, y] of con) star(x, y, 7, '#fff3c9');
+  if (v) star(292, 70, 7, '#fff3c9');
+  // comet (difference: present or gone)
+  if (!v) {
+    const cg = ctx.createLinearGradient(150, 168, 268, 118);
+    cg.addColorStop(0, 'rgba(160,220,255,0)'); cg.addColorStop(1, 'rgba(200,240,255,.9)');
+    ctx.strokeStyle = cg; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(150, 168); ctx.lineTo(268, 118); ctx.stroke();
+    circle(272, 116, 7, '#eaf7ff');
+  }
+  // ringed planet (difference: ring present or gone)
+  circle(428, 128, 24, '#d9a45c'); ellipse(428, 120, 24, 8, 0, 'rgba(180,120,60,.55)');
+  ellipse(420, 140, 18, 6, 0, 'rgba(255,220,160,.5)');
+  if (!v) { ctx.strokeStyle = '#e8d9a8'; ctx.lineWidth = 6; ctx.beginPath(); ctx.ellipse(428, 128, 46, 13, -.28, 0, 7); ctx.stroke(); }
+  // moon (difference: crescent or full)
+  circle(528, 74, 34, '#f6ecd2');
+  if (!v) circle(512, 62, 30, '#1a2450');
+  else { circle(516, 64, 6, '#ddd0ae'); circle(540, 88, 4.5, '#ddd0ae'); circle(530, 58, 3.5, '#e6dab8'); }
+  // hills + pines
+  ctx.fillStyle = '#232c52'; ctx.beginPath(); ctx.moveTo(0, 372);
+  ctx.quadraticCurveTo(170, 312, 340, 356); ctx.quadraticCurveTo(490, 392, 612, 344);
+  ctx.lineTo(612, 500); ctx.lineTo(0, 500); ctx.fill();
+  pine(52, 420, 62, '#1d3a34', '#27503f'); pine(104, 438, 48, '#27503f', '#1d3a34');
+  pine(566, 428, 58, '#1d3a34', '#27503f'); pine(516, 446, 42, '#27503f', '#1d3a34');
+  pine(150, 452, 38, '#1d3a34', '#27503f'); pine(470, 458, 34, '#27503f', '#1d3a34');
+  // owl on a branch (difference: present or gone)
+  line(0, 268, 128, 292, 8, '#3a2c1e'); plant(40, 282, 26, 55, ['#27503f', '#1d3a34']);
+  if (!v) {
+    ellipse(92, 252, 17, 22, 0, '#8a6a4a'); ellipse(92, 260, 11, 14, 0, '#e8d9b8');
+    circle(85, 240, 7.5, '#fdf3d8'); circle(99, 240, 7.5, '#fdf3d8');
+    circle(85, 240, 3.4, '#14201a'); circle(99, 240, 3.4, '#14201a');
+    tri(88, 248, 96, 248, 92, 254, '#e8a33c');
+    tri(78, 232, 84, 220, 88, 234, '#8a6a4a'); tri(106, 232, 100, 220, 96, 234, '#8a6a4a');
+  }
+  // observatory building
+  rect(196, 330, 220, 132, '#4a4266'); rect(196, 330, 220, 14, '#5d5480');
+  for (let i = 0; i < 5; i++) rect(214 + i * 42, 344, 3, 118, 'rgba(0,0,0,.18)');
+  ctx.fillStyle = '#6d6396'; ctx.beginPath(); ctx.arc(306, 332, 118, Math.PI, 0); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 3;
+  for (const rr of [92, 62]) { ctx.beginPath(); ctx.arc(306, 332, rr, Math.PI, 0); ctx.stroke(); }
+  rect(330, 228, 66, 20, '#2c2748'); // dome slit
+  // flag on the dome (difference: colour)
+  line(306, 214, 306, 168, 4, '#d9c9a8');
+  ctx.fillStyle = v ? '#3e7db5' : '#c23b2e';
+  ctx.beginPath(); ctx.moveTo(306, 168); ctx.quadraticCurveTo(330, 160 + Math.sin(t * 3) * 3, 352, 170);
+  ctx.quadraticCurveTo(330, 180, 306, 186); ctx.closePath(); ctx.fill();
+  star(322, 176, 6, '#ffe9a8');
+  // telescope through the slit (difference: brass or teal, angle)
+  ctx.save(); ctx.translate(356, 300); ctx.rotate(v ? -.62 : -.42);
+  rect(-10, -118, 20, 128, v ? '#2e8c8c' : '#c79b3a');
+  rect(-14, -126, 28, 16, v ? '#227070' : '#a87f2e');
+  rect(-10, -84, 20, 7, 'rgba(0,0,0,.22)'); rect(-10, -44, 20, 7, 'rgba(0,0,0,.22)');
+  rect(-10, 8, 20, 26, '#5d4128'); circle(0, -118, 10, '#bfe3ea');
+  ctx.restore();
+  line(356, 306, 322, 392, 7, '#3a2c1e'); line(356, 306, 392, 392, 7, '#3a2c1e'); line(356, 306, 356, 396, 7, '#3a2c1e');
+  // windows (difference: left window lit or dark)
+  const win = (x, lit) => { rect(x, 376, 34, 48, lit ? '#ffd97a' : '#232c52'); ctx.strokeStyle = '#2c2748'; ctx.lineWidth = 4; ctx.strokeRect(x, 376, 34, 48); line(x + 17, 376, x + 17, 424, 3, '#2c2748'); line(x, 400, x + 34, 400, 3, '#2c2748'); };
+  win(222, !v); win(356, true);
+  rect(288, 404, 36, 58, '#3a2c1e'); circle(316, 434, 3.5, '#e8c66a');
+  lantern(272, 392, 11, true); lantern(340, 392, 11, true);
+  // clockwork gears by the path (difference: gold or copper)
+  gear(508, 404, 30, 10, v ? '#b56a3c' : '#d9a83c', t * .25);
+  gear(458, 434, 19, 8, '#8a6a4a', -t * .4);
+  gear(120, 448, 22, 9, '#a87f2e', t * .3);
+  // path + fireflies
+  ctx.fillStyle = '#3d3660'; ctx.beginPath(); ctx.moveTo(288, 462); ctx.lineTo(324, 462);
+  ctx.lineTo(372, 500); ctx.lineTo(240, 500); ctx.closePath(); ctx.fill();
+  const fr = rng(123);
+  for (let i = 0; i < 16; i++) circle(40 + fr() * 532, 330 + fr() * 140, 2.2, `rgba(255,233,168,${.4 + .6 * Math.abs(Math.sin(t * 2 + i))})`);
+}
+
+// ---------- scene 3: Moonlit Aviary (10 differences) ----------
+function sceneAviary(v, t) {
+  grad(0, 0, PW, PH, [[0, '#0e2a33'], [.55, '#17404a'], [1, '#1d5248']]);
+  const r = rng(31);
+  for (let i = 0; i < 70; i++) circle(r() * 612, r() * 220, r() * 1.6 + .5, `rgba(255,248,220,${.3 + r() * .6})`);
+  circle(84, 70, 28, '#f6ecd2'); circle(72, 60, 24, '#10303c');
+  // aviary arches + mesh
+  ctx.strokeStyle = 'rgba(190,225,210,.4)'; ctx.lineWidth = 5;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(306, 500, 210 + i * 80, Math.PI, 0); ctx.stroke(); }
+  ctx.strokeStyle = 'rgba(190,225,210,.13)'; ctx.lineWidth = 1.6;
+  for (let i = -6; i <= 6; i++) line(306, 500, 306 + i * 92, 30, 1.6, 'rgba(190,225,210,.13)');
+  for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(306, 500, 120 + i * 62, Math.PI, 0); ctx.stroke(); }
+  // hanging vines + flowers (difference: right vine flower colour)
+  for (const [x, len, seed] of [[70, 150, 61], [210, 110, 62], [420, 130, 63], [548, 170, 64]]) {
+    const vr = rng(seed); ctx.strokeStyle = '#2e7d5e'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x, 26);
+    ctx.quadraticCurveTo(x + 22, len * .55, x - 8, len + 26); ctx.stroke();
+    for (let i = 0; i < 7; i++) leaf(x + (vr() - .5) * 34, 44 + i * len / 7, 24 + vr() * 14, vr() * 3, i % 2 ? '#3e9d6e' : '#2e7d5e');
+  }
+  flower(548, 196, 15, v ? '#8c5fc9' : '#e87fa8', '#ffe9a8');
+  flower(70, 176, 13, '#f2b04e', '#b5533c'); flower(420, 156, 12, '#e87fa8', '#fff3d8');
+  // firefly cluster (difference: extra cluster top-left)
+  const fr = rng(77);
+  for (let i = 0; i < 12; i++) circle(330 + fr() * 240, 60 + fr() * 120, 2.4, `rgba(255,233,168,${.45 + .55 * Math.abs(Math.sin(t * 2.4 + i * 1.7))})`);
+  if (v) { const fr2 = rng(78); for (let i = 0; i < 10; i++) circle(120 + fr2() * 130, 90 + fr2() * 90, 2.4, `rgba(255,233,168,${.45 + .55 * Math.abs(Math.sin(t * 2.4 + i))})`); }
+  // main branch + parrot (difference: parrot colour)
+  line(20, 300, 330, 248, 13, '#4a3421'); line(150, 272, 210, 210, 7, '#4a3421');
+  plant(70, 292, 34, 71, ['#2e7d5e', '#3e9d6e']); plant(300, 252, 30, 72, ['#3e9d6e', '#57b87a']);
+  bird(196, 238, 30, v ? '#3e7db5' : '#3e9d5e', v ? '#2a5a86' : '#2e7d46', '#fdf3d8', false);
+  tri(172, 262, 140, 330, 186, 282, v ? '#c23b2e' : '#e8a33c'); // long tail
+  // small bird with crest (difference: crest present or gone)
+  line(330, 356, 612, 316, 11, '#4a3421');
+  bird(448, 322, 20, '#e8a33c', '#c47f24', '#fff3d8', true);
+  if (!v) { tri(432, 300, 424, 278, 440, 296, '#c23b2e'); tri(440, 298, 440, 274, 450, 296, '#e87fa8'); }
+  bird(548, 306, 15, '#8c5fc9', '#6a439e', '#efe6ff', true);
+  // nest with eggs (difference: two or three eggs)
+  line(356, 226, 612, 196, 9, '#4a3421');
+  ctx.fillStyle = '#8a6a4a'; ctx.beginPath(); ctx.ellipse(486, 208, 42, 17, 0, 0, Math.PI); ctx.fill();
+  ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 3;
+  for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.ellipse(486, 208 - i * 2, 42 - i * 5, 15 - i * 2, 0, .2, Math.PI - .2); ctx.stroke(); }
+  ellipse(472, 198, 10, 13, -.2, '#fdf3d8'); ellipse(494, 196, 10, 13, .15, '#f6ecd2');
+  if (v) ellipse(483, 188, 10, 13, 0, '#fff8e6');
+  bird(486, 168, 14, '#d94f8c', '#a83a68', '#ffe9f2', false);
+  // hanging feeder (difference: colour)
+  line(392, 40, 392, 128, 2.5, 'rgba(230,220,190,.7)');
+  tri(362, 128, 422, 128, 392, 102, v ? '#3e7db5' : '#c23b2e');
+  rect(378, 128, 28, 40, 'rgba(240,230,200,.9)'); rect(378, 146, 28, 22, '#e8a33c');
+  ellipse(392, 172, 30, 7, 0, '#6b4a2a');
+  bird(392, 186, 11, '#57b8c9', '#3e8ca3', '#eaf7ff', false);
+  // lanterns (difference: an extra lantern, lower left)
+  lantern(120, 356, 15, true); lantern(300, 130, 12, true);
+  if (v) lantern(66, 424, 13, true);
+  // butterfly (difference: colour)
+  butterfly(540 + Math.sin(t * 1.2) * 9, 118 + Math.cos(t * 1.6) * 7, 14, v ? '#3e7db5' : '#e87fa8', v ? '#9fd0f2' : '#ffd3e8', t * 9);
+  butterfly(150 + Math.cos(t * .9) * 12, 150 + Math.sin(t * 1.3) * 8, 11, '#f2b04e', '#ffe9a8', t * 8 + 1);
+  // pond with lily (difference: lily flower present or gone)
+  grad(0, 428, PW, 72, [[0, '#17404a'], [1, '#0e2a33']]);
+  ellipse(306, 464, 300, 34, 0, '#1d5a66'); ellipse(306, 460, 260, 26, 0, '#256b78');
+  ellipse(120, 456, 44, 12, 0, 'rgba(246,236,210,.28)');
+  for (const [x, y, s] of [[210, 462, 26], [330, 472, 32], [440, 458, 24], [520, 474, 28]]) {
+    ellipse(x, y, s, s * .34, 0, '#2e7d5e'); ellipse(x - s * .3, y - 2, s * .5, s * .2, 0, '#3e9d6e');
+  }
+  if (!v) flower(330, 458, 13, '#e87fa8', '#ffe9a8');
+  flower(520, 462, 10, '#fdf3d8', '#f2b04e');
+  // signpost (difference: arrow direction)
+  rect(392, 392, 9, 66, '#5d4128');
+  ctx.fillStyle = '#8a6a4a'; ctx.beginPath();
+  if (v) { ctx.moveTo(438, 398); ctx.lineTo(352, 398); ctx.lineTo(352, 424); ctx.lineTo(438, 424); ctx.lineTo(458, 411); }
+  else { ctx.moveTo(354, 398); ctx.lineTo(440, 398); ctx.lineTo(440, 424); ctx.lineTo(354, 424); ctx.lineTo(334, 411); }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fdf3d8'; ctx.font = 'bold 15px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText('AVIARY', 396, 417);
+  plant(60, 452, 44, 81, ['#2e7d5e', '#3e9d6e', '#57b87a']); pot(60, 452, 22, '#93402c', '#7a3423');
+  plant(566, 440, 40, 82, ['#3e9d6e', '#2e7d5e']); pot(566, 440, 20, '#3e7d8c', '#2f6270');
+}
+
+// ---------- levels: where the quiet changes live ----------
+const LEVELS = [
+  { name: 'Glasshouse Dawn', draw: sceneGlasshouse, par: 120, diffs: [
+    { x: 505, y: 78, r: 46, label: 'the sun changed colour' },
+    { x: 306, y: 108, r: 40, label: 'the clock tells another time' },
+    { x: 96, y: 128, r: 34, label: 'a lantern went dark' },
+    { x: 142, y: 255, r: 52, label: 'the awning stripes changed' },
+    { x: 392, y: 196, r: 34, label: 'a butterfly vanished' },
+    { x: 500, y: 262, r: 36, label: 'a blue bird flew away' },
+    { x: 150, y: 392, r: 40, label: 'the great flower changed colour' },
+    { x: 462, y: 440, r: 46, label: 'the watering can changed colour' },
+  ]},
+  { name: 'Observatory Dusk', draw: sceneObservatory, par: 150, diffs: [
+    { x: 176, y: 74, r: 62, label: 'the constellation grew a star' },
+    { x: 212, y: 142, r: 56, label: 'the comet is gone' },
+    { x: 428, y: 128, r: 52, label: 'the planet lost its ring' },
+    { x: 528, y: 74, r: 42, label: 'the moon filled in' },
+    { x: 92, y: 248, r: 40, label: 'the owl left its branch' },
+    { x: 328, y: 176, r: 36, label: 'the dome flag changed colour' },
+    { x: 372, y: 252, r: 52, label: 'the telescope changed colour' },
+    { x: 239, y: 400, r: 38, label: 'a window went dark' },
+    { x: 508, y: 404, r: 44, label: 'the great gear turned copper' },
+  ]},
+  { name: 'Moonlit Aviary', draw: sceneAviary, par: 180, diffs: [
+    { x: 548, y: 196, r: 34, label: 'a vine flower changed colour' },
+    { x: 185, y: 135, r: 56, label: 'more fireflies gathered' },
+    { x: 196, y: 238, r: 52, label: 'the parrot changed colour' },
+    { x: 540, y: 118, r: 34, label: 'a butterfly changed colour' },
+    { x: 392, y: 138, r: 44, label: 'the feeder roof changed colour' },
+    { x: 486, y: 196, r: 42, label: 'the nest gained an egg' },
+    { x: 448, y: 312, r: 40, label: 'a crest disappeared' },
+    { x: 120, y: 390, r: 62, label: 'an extra lantern appeared' },
+    { x: 330, y: 460, r: 38, label: 'a lily flower vanished' },
+    { x: 396, y: 411, r: 52, label: 'the signpost points the other way' },
+  ]},
+];
+
+// ---------- game state ----------
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const shotMode = params.has('shot');
+let level = Math.min(2, Math.max(0, (parseInt(params.get('level') || '1', 10) - 1) || 0));
+let found = new Set(), score = 0, combo = 1, hints = 3, elapsed = 0, penalty = 0;
+let playing = true, finished = [false, false, false], levelStartScore = 0;
+let reticle = { x: 306, y: 250, panel: 0 }, mouse = null;
+let particles = [], marks = [], hintPulse = null, shake = 0, overlay = null;
+let muted = false, audio = null, lastTick = performance.now();
+
+function fmtTime(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function remain() { return LEVELS[level].diffs.length - found.size; }
+
+function buildTabs() {
+  $('tabs').innerHTML = LEVELS.map((l, i) =>
+    `<button class="tab${i === level ? ' active' : ''}" data-l="${i}">${i + 1}. ${l.name} · ${l.diffs.length}${finished[i] ? ' <span class="done">✓</span>' : ''}</button>`).join('')
+    + `<div id="remain"><b>${found.size}</b> of ${LEVELS[level].diffs.length} found · <b>${remain()}</b> remain</div>`;
+  document.querySelectorAll('.tab').forEach(b => b.onclick = () => startLevel(+b.dataset.l));
+  $('dots').innerHTML = LEVELS[level].diffs.map((_, i) =>
+    `<div class="dot${found.has(i) ? ' found' : ''}"></div>`).join('');
+}
+function syncHud() {
+  $('score').textContent = score;
+  $('time').textContent = fmtTime(elapsed + penalty);
+  $('combo').textContent = '×' + combo;
+  $('hints').textContent = hints;
+  $('hintBtn').disabled = hints <= 0 || !playing;
+  buildTabs();
+}
+function say(text) { $('msg').textContent = text; }
+
+function startLevel(i) {
+  level = i; found = new Set(); combo = 1; hints = 3; elapsed = 0; penalty = 0;
+  playing = true; overlay = null; particles = []; marks = []; hintPulse = null;
+  levelStartScore = score;
+  say(`Level ${i + 1} — ${LEVELS[i].name}. ${LEVELS[i].diffs.length} differences hide between the pictures.`);
+  syncHud();
+}
+
+// ---------- sound: tiny synthesized chimes ----------
+function tone(freq, dur, type, gain, delay) {
+  if (muted) return;
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  const t0 = audio.currentTime + (delay || 0);
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type || 'sine'; o.frequency.value = freq;
+  g.gain.setValueAtTime(gain || .12, t0);
+  g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+  o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + dur);
+}
+const sfx = {
+  found(c) { tone(660 + c * 60, .18, 'sine', .14); tone(990 + c * 60, .26, 'sine', .1, .07); },
+  wrong() { tone(160, .22, 'triangle', .12); tone(120, .3, 'triangle', .1, .05); },
+  hint() { tone(1320, .3, 'sine', .07); tone(1760, .4, 'sine', .05, .12); },
+  win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, .45, 'sine', .12, i * .13)); },
+};
+
+// ---------- picking ----------
+function pick(px, py) {
+  if (!playing || overlay) return;
+  const panel = px < RX - 8 ? 0 : 1;
+  const x = px - (panel ? RX : LX), y = py - PY;
+  if (x < 0 || x > PW || y < 0 || y > PH) return;
+  reticle = { x, y, panel };
+  const diffs = LEVELS[level].diffs;
+  let best = -1, bestD = 1e9;
+  diffs.forEach((d, i) => {
+    if (found.has(i)) return;
+    const dist = Math.hypot(x - d.x, y - d.y);
+    if (dist < d.r && dist < bestD) { best = i; bestD = dist; }
+  });
+  if (best >= 0) {
+    found.add(best);
+    const gained = 100 * combo;
+    score += gained; combo = Math.min(8, combo + 1);
+    sfx.found(combo);
+    burst(diffs[best].x, diffs[best].y);
+    say(`Found — ${diffs[best].label}. +${gained} points. ${remain()} remain.`);
+    if (remain() === 0) completeLevel();
+  } else {
+    combo = 1; penalty += 5; shake = 8; sfx.wrong();
+    marks.push({ x, y, panel, until: performance.now() + 650 });
+    say('Not there — the pictures agree. +5 seconds.');
+  }
+  syncHud();
+}
+function burst(x, y) {
+  for (let i = 0; i < 26; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 40 + Math.random() * 130;
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 1, panel: 0 });
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 1, panel: 1 });
+  }
+}
+function completeLevel() {
+  playing = false; finished[level] = true;
+  const total = elapsed + penalty, par = LEVELS[level].par;
+  const stars = total <= par ? 3 : total <= par * 1.7 ? 2 : 1;
+  const bonus = Math.max(0, Math.round((par * 2 - total) * 2));
+  score += bonus;
+  overlay = { stars, total, bonus, all: finished.every(Boolean) };
+  sfx.win();
+  say(overlay.all ? 'Every picture reconciled. The conservatory clock strikes true.'
+                  : `${LEVELS[level].name} complete in ${fmtTime(total)}.`);
+  syncHud();
+}
+function useHint() {
+  if (!playing || hints <= 0) return;
+  const left = LEVELS[level].diffs.map((d, i) => i).filter(i => !found.has(i));
+  if (!left.length) return;
+  hints--; score = Math.max(levelStartScore, score - 50);
+  const i = left[Math.floor(Math.random() * left.length)];
+  hintPulse = { i, until: performance.now() + 2400 };
+  sfx.hint(); say('A firefly circles one of the changes…');
+  syncHud();
+}
+
+// ---------- rendering ----------
+function drawPanel(x0, v, t) {
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x0, PY, PW, PH, 12); ctx.clip();
+  ctx.translate(x0, PY);
+  LEVELS[level].draw(v, t);
+  // found markers ring both pictures
+  for (const i of found) {
+    const d = LEVELS[level].diffs[i];
+    ctx.beginPath(); ctx.arc(d.x, d.y, d.r * .78, 0, 7);
+    ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.beginPath(); ctx.arc(d.x, d.y, d.r * .78 + 5, 0, 7);
+    ctx.strokeStyle = 'rgba(255,217,120,.45)'; ctx.lineWidth = 2; ctx.stroke();
+    circle(d.x + d.r * .55, d.y - d.r * .55, 11, '#d9a83c');
+    ctx.fillStyle = '#2a1e05'; ctx.font = 'bold 13px Verdana'; ctx.textAlign = 'center';
+    ctx.fillText('✓', d.x + d.r * .55, d.y - d.r * .55 + 4.5);
+  }
+  if (hintPulse && performance.now() < hintPulse.until) {
+    const d = LEVELS[level].diffs[hintPulse.i];
+    const p = (performance.now() % 800) / 800;
+    ctx.beginPath(); ctx.arc(d.x, d.y, 14 + p * 46, 0, 7);
+    ctx.strokeStyle = `rgba(255,240,170,${1 - p})`; ctx.lineWidth = 3.5; ctx.stroke();
+    star(d.x + Math.cos(performance.now() / 300) * 30, d.y + Math.sin(performance.now() / 300) * 30, 9, '#fff3c9');
+  }
+  ctx.restore();
+  ctx.beginPath(); ctx.roundRect(x0, PY, PW, PH, 12);
+  ctx.strokeStyle = '#8fb08a'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = 'rgba(10,26,19,.78)';
+  ctx.beginPath(); ctx.roundRect(x0 + 14, PY + 12, v ? 118 : 104, 28, 14); ctx.fill();
+  ctx.fillStyle = '#f3e9cf'; ctx.font = 'bold 14px Verdana'; ctx.textAlign = 'center';
+  ctx.fillText(v ? 'CHANGED' : 'ORIGINAL', x0 + 14 + (v ? 59 : 52), PY + 31);
+}
+function drawOverlay() {
+  if (!overlay) return;
+  ctx.fillStyle = 'rgba(8,20,14,.62)'; ctx.fillRect(0, 0, 1280, 520);
+  ctx.fillStyle = '#173325'; ctx.beginPath(); ctx.roundRect(390, 108, 500, 304, 18); ctx.fill();
+  ctx.strokeStyle = '#e8c66a'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f6d98a'; ctx.font = 'small-caps bold 38px Georgia';
+  ctx.fillText(overlay.all ? 'The Clock Strikes True' : 'Level Complete', 640, 176);
+  ctx.font = '44px Georgia';
+  ctx.fillStyle = '#e8c66a';
+  ctx.fillText('★'.repeat(overlay.stars), 640 - (3 - overlay.stars) * 26, 232);
+  ctx.fillStyle = 'rgba(243,233,207,.35)';
+  if (overlay.stars < 3) ctx.fillText('★'.repeat(3 - overlay.stars), 640 + overlay.stars * 26, 232);
+  ctx.fillStyle = '#f3e9cf'; ctx.font = '20px Georgia';
+  ctx.fillText(`${LEVELS[level].name} reconciled in ${fmtTime(overlay.total)}`, 640, 282);
+  ctx.font = '17px Verdana'; ctx.fillStyle = '#b9d3ae';
+  ctx.fillText(`time bonus +${overlay.bonus} · score ${score}`, 640, 316);
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 18px Verdana';
+  ctx.fillText(overlay.all ? 'Press R to play again' : 'Click or press Enter for the next level', 640, 368);
+}
+function frame(now) {
+  const dt = Math.min(.05, (now - lastTick) / 1000); lastTick = now;
+  if (playing && !shotMode) { elapsed += dt; $('time').textContent = fmtTime(elapsed + penalty); }
+  const t = shotMode ? 2.4 : now / 1000;
+  ctx.save();
+  if (shake > 0) { ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake); shake *= .82; if (shake < .4) shake = 0; }
+  ctx.clearRect(-12, -12, 1304, 544);
+  drawPanel(LX, 0, t);
+  drawPanel(RX, 1, t);
+  // particles + wrong marks + reticle
+  particles = particles.filter(p => p.life > 0);
+  for (const p of particles) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 190 * dt; p.life -= dt * 1.5;
+    circle((p.panel ? RX : LX) + p.x, PY + p.y, 3.4 * p.life + 1, `rgba(255,233,168,${Math.max(0, p.life)})`);
+  }
+  marks = marks.filter(m => now < m.until);
+  for (const m of marks) {
+    const x = (m.panel ? RX : LX) + m.x, y = PY + m.y;
+    line(x - 13, y - 13, x + 13, y + 13, 5, '#e4573d');
+    line(x + 13, y - 13, x - 13, y + 13, 5, '#e4573d');
+  }
+  if (playing && !overlay) {
+    const x = (reticle.panel ? RX : LX) + reticle.x, y = PY + reticle.y;
+    ctx.strokeStyle = 'rgba(255,240,190,.9)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 17, 0, 7); ctx.stroke();
+    line(x - 26, y, x - 9, y, 2, 'rgba(255,240,190,.9)');
+    line(x + 9, y, x + 26, y, 2, 'rgba(255,240,190,.9)');
+    line(x, y - 26, x, y - 9, 2, 'rgba(255,240,190,.9)');
+    line(x, y + 9, x, y + 26, 2, 'rgba(255,240,190,.9)');
+  }
+  drawOverlay();
+  ctx.restore();
+  requestAnimationFrame(frame);
+}
+
+// ---------- input ----------
+function canvasPos(e) {
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) * 1280 / r.width, (e.clientY - r.top) * 520 / r.height];
+}
+cv.addEventListener('click', e => {
+  if (overlay && !overlay.all) { startLevel(level + 1); return; }
+  const [x, y] = canvasPos(e); pick(x, y);
+});
+cv.addEventListener('mousemove', e => {
+  const [x, y] = canvasPos(e);
+  const panel = x < RX - 8 ? 0 : 1;
+  reticle = { x: Math.max(0, Math.min(PW, x - (panel ? RX : LX))), y: Math.max(0, Math.min(PH, y - PY)), panel };
+});
+document.addEventListener('keydown', e => {
+  const step = e.shiftKey ? 42 : 16;
+  if (e.key === 'ArrowLeft') reticle.x = Math.max(0, reticle.x - step);
+  else if (e.key === 'ArrowRight') reticle.x = Math.min(PW, reticle.x + step);
+  else if (e.key === 'ArrowUp') reticle.y = Math.max(0, reticle.y - step);
+  else if (e.key === 'ArrowDown') reticle.y = Math.min(PH, reticle.y + step);
+  else if (e.key === 'Tab') { reticle.panel = 1 - reticle.panel; e.preventDefault(); }
+  else if (e.key === 'Enter' || e.key === ' ') {
+    if (overlay && !overlay.all) startLevel(level + 1);
+    else pick((reticle.panel ? RX : LX) + reticle.x, PY + reticle.y);
+    e.preventDefault();
+  }
+  else if (e.key >= '1' && e.key <= '3') startLevel(+e.key - 1);
+  else if (e.key === 'h' || e.key === 'H') useHint();
+  else if (e.key === 'r' || e.key === 'R') { if (overlay && overlay.all) { score = 0; finished = [false, false, false]; } startLevel(level); }
+  else if (e.key === 'm' || e.key === 'M') toggleSound();
+  else return;
+  if (e.key.startsWith('Arrow')) e.preventDefault();
+});
+function toggleSound() {
+  muted = !muted;
+  $('soundBtn').textContent = 'Sound: ' + (muted ? 'off' : 'on');
+}
+$('hintBtn').onclick = useHint;
+$('restartBtn').onclick = () => startLevel(level);
+$('soundBtn').onclick = toggleSound;
+
+// ---------- screenshot presets: real renders mid-game ----------
+if (shotMode) {
+  const shot = params.get('shot');
+  const presets = { '1': [0, 2, 6], '2': [0, 1, 4, 7], '3': [2, 4, 5, 8], '4': [0, 2, 5, 6, 9] };
+  found = new Set(presets[shot] || presets['1']);
+  score = 1450; combo = 4; hints = 2; elapsed = 74;
+  reticle = { x: 392, y: 196, panel: 0 };
+  say(`${found.size} of ${LEVELS[level].diffs.length} found — ${remain()} quiet changes remain.`);
+}
+startLevel(level);
+if (shotMode) { // re-apply preset after startLevel reset
+  const presets = { '1': [0, 2, 6], '2': [0, 1, 4, 7], '3': [2, 4, 5, 8], '4': [0, 2, 5, 6, 9] };
+  found = new Set(presets[params.get('shot')] || presets['1']);
+  score = 1450; combo = 4; hints = 2; elapsed = 74;
+  reticle = { x: 392, y: 196, panel: 0 };
+  say(`${found.size} of ${LEVELS[level].diffs.length} found — ${remain()} quiet changes remain.`);
+  syncHud();
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
